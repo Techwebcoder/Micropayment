@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web3 Micropayments</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.0/dist/ethers.umd.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+            color: #e2e8f0;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 min-h-screen flex flex-col items-center p-6">
+
+    <!-- Header and Connect Button -->
+    <header class="w-full max-w-4xl flex justify-between items-center py-4 mb-8">
+        <h1 class="text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-teal-400 to-blue-500">
+            Micro-Articles
+        </h1>
+        <button id="connectWalletBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-6 rounded-full transition-all duration-300 transform hover:scale-105 shadow-lg">
+            Connect Wallet
+        </button>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="w-full max-w-4xl">
+        <div id="articlesContainer" class="grid gap-8 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+            <!-- Articles will be dynamically injected here -->
+        </div>
+
+        <!-- Modal for messages and transaction status -->
+        <div id="modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center hidden z-50">
+            <div class="bg-gray-800 p-8 rounded-lg shadow-xl border border-gray-700 max-w-md w-full text-center">
+                <h2 id="modalTitle" class="text-xl font-bold mb-4"></h2>
+                <p id="modalMessage" class="text-gray-400 mb-6"></p>
+                <div class="flex justify-center space-x-4">
+                    <button id="closeModalBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-6 rounded-full transition-all duration-300 transform hover:scale-105">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Constants for the smart contract
+        const CONTRACT_ADDRESS = "0x2eb70032d9888561132162016471Cbef48ce27F2"; // <<< REPLACE WITH YOUR DEPLOYED CONTRACT ADDRESS
+
+        const contractAbi = [
+            {
+                "inputs": [],
+                "stateMutability": "nonpayable",
+                "type": "constructor"
+            },
+            {
+                "inputs": [{"internalType": "address", "name": "owner", "type": "address"}],
+                "name": "OwnableInvalidOwner",
+                "type": "error"
+            },
+            {
+                "inputs": [{"internalType": "address", "name": "account", "type": "address"}],
+                "name": "OwnableUnauthorizedAccount",
+                "type": "error"
+            },
+            {
+                "anonymous": false,
+                "inputs": [
+                    {"indexed": true, "internalType": "address", "name": "buyer", "type": "address"},
+                    {"indexed": false, "internalType": "uint256", "name": "articleId", "type": "uint256"},
+                    {"indexed": false, "internalType": "uint256", "name": "amount", "type": "uint256"}
+                ],
+                "name": "ArticlePaid",
+                "type": "event"
+            },
+            {
+                "anonymous": false,
+                "inputs": [
+                    {"indexed": true, "internalType": "address", "name": "previousOwner", "type": "address"},
+                    {"indexed": true, "internalType": "address", "name": "newOwner", "type": "address"}
+                ],
+                "name": "OwnershipTransferred",
+                "type": "event"
+            },
+            {
+                "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+                "name": "articlePrices",
+                "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "uint256", "name": "_articleId", "type": "uint256"}],
+                "name": "buyArticle",
+                "outputs": [],
+                "stateMutability": "payable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {"internalType": "address", "name": "_user", "type": "address"},
+                    {"internalType": "uint256", "name": "_articleId", "type": "uint256"}
+                ],
+                "name": "checkPaymentStatus",
+                "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {"internalType": "address", "name": "", "type": "address"},
+                    {"internalType": "uint256", "name": "", "type": "uint256"}
+                ],
+                "name": "hasPaid",
+                "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "owner",
+                "outputs": [{"internalType": "address", "name": "", "type": "address"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "renounceOwnership",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {"internalType": "uint256", "name": "_articleId", "type": "uint256"},
+                    {"internalType": "uint256", "name": "_priceInWei", "type": "uint256"}
+                ],
+                "name": "setArticlePrice",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "address", "name": "newOwner", "type": "address"}],
+                "name": "transferOwnership",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            }
+        ];
+
+        // Placeholder article data (since the contract doesn't store titles and summaries)
+        const articles = [
+            { id: 1, title: "The Rise of Web3", summary: "An introduction to decentralized applications and the future of the internet.", image: "https://placehold.co/400x200/4a5568/a0aec0?text=Web3" },
+            { id: 2, title: "Understanding Smart Contracts", summary: "A beginner's guide to the building blocks of the Ethereum blockchain.", image: "https://placehold.co/400x200/4a5568/a0aec0?text=Contracts" },
+            { id: 3, title: "Tokenization of Assets", summary: "How real-world assets are being transformed into digital tokens on the blockchain.", image: "https://placehold.co/400x200/4a5568/a0aec0?text=Tokens" }
+        ];
+
+        let provider;
+        let signer;
+        let contract;
+        let userAddress;
+        
+        // --- UI Element References ---
+        const connectWalletBtn = document.getElementById('connectWalletBtn');
+        const articlesContainer = document.getElementById('articlesContainer');
+        const modal = document.getElementById('modal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalMessage = document.getElementById('modalMessage');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+
+        // --- Event Listeners ---
+        connectWalletBtn.addEventListener('click', connectWallet);
+        closeModalBtn.addEventListener('click', closeModal);
+        
+        // Function to show the modal with a message
+        function showModal(title, message) {
+            modalTitle.textContent = title;
+            modalMessage.textContent = message;
+            modal.classList.remove('hidden');
+        }
+
+        // Function to close the modal
+        function closeModal() {
+            modal.classList.add('hidden');
+        }
+
+        // Connect wallet function
+        async function connectWallet() {
+            if (typeof window.ethereum !== 'undefined') {
+                try {
+                    provider = new ethers.providers.Web3Provider(window.ethereum);
+                    await provider.send("eth_requestAccounts", []);
+                    signer = provider.getSigner();
+                    userAddress = await signer.getAddress();
+                    
+                    connectWalletBtn.textContent = "Connected: " + userAddress.substring(0, 6) + "...";
+                    connectWalletBtn.disabled = true;
+
+                    // Initialize the contract once the signer is available
+                    contract = new ethers.Contract(CONTRACT_ADDRESS, contractAbi, signer);
+
+                    // Fetch and display articles once connected
+                    fetchAndDisplayArticles();
+
+                } catch (error) {
+                    console.error("User denied account access or another error occurred:", error);
+                    showModal("Connection Failed", "Please connect to your MetaMask wallet to continue.");
+                }
+            } else {
+                showModal("MetaMask Not Found", "Please install MetaMask to use this application.");
+            }
+        }
+        
+        // Function to fetch prices and display articles
+        async function fetchAndDisplayArticles() {
+            articlesContainer.innerHTML = '';
+            showModal("Fetching Articles", "Please wait while we load the article prices from the blockchain...");
+
+            for (const article of articles) {
+                try {
+                    const priceInWei = await contract.articlePrices(article.id);
+                    const priceInEth = ethers.utils.formatEther(priceInWei);
+
+                    // Check if a price exists for this article
+                    if (priceInWei.gt(0)) {
+                        createArticleCard(article, priceInEth);
+                    }
+                } catch (error) {
+                    console.error("Error fetching article price:", error);
+                }
+            }
+            closeModal();
+        }
+
+        // Function to create an article card
+        function createArticleCard(article, priceInEth) {
+            const articleCard = document.createElement('div');
+            articleCard.classList.add('bg-gray-800', 'rounded-xl', 'p-6', 'shadow-lg', 'transform', 'transition-all', 'duration-300', 'hover:scale-105', 'border', 'border-gray-700', 'flex', 'flex-col');
+            articleCard.innerHTML = `
+                <img src="${article.image}" alt="${article.title}" class="rounded-lg mb-4 w-full h-auto object-cover">
+                <h2 class="text-2xl font-semibold mb-2 text-white">${article.title}</h2>
+                <p class="text-gray-400 mb-4 flex-grow">${article.summary}</p>
+                <div class="flex items-center justify-between mt-auto">
+                    <span class="text-teal-400 font-bold text-lg">${priceInEth} ETH</span>
+                    <button class="buy-btn bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-full transition-all duration-300 transform hover:scale-105" data-id="${article.id}" data-price="${priceInEth}">
+                        Buy Article
+                    </button>
+                </div>
+            `;
+            articlesContainer.appendChild(articleCard);
+
+            // Add event listener to the buy button
+            articleCard.querySelector('.buy-btn').addEventListener('click', handleBuyArticle);
+        }
+
+        // Function to handle the buy transaction
+        async function handleBuyArticle(event) {
+            const articleId = event.target.dataset.id;
+            const priceInEth = event.target.dataset.price;
+            
+            showModal("Confirm Purchase", `Please confirm the transaction in MetaMask to purchase this article for ${priceInEth} ETH.`);
+
+            try {
+                // Get the price from the contract in case it changed
+                const priceInWei = await contract.articlePrices(articleId);
+                
+                const tx = await contract.buyArticle(articleId, {
+                    value: priceInWei
+                });
+
+                showModal("Transaction Submitted", `Transaction sent! Please wait for it to be confirmed on the blockchain. Transaction Hash: ${tx.hash}`);
+
+                await tx.wait(); // Wait for the transaction to be mined
+
+                showModal("Purchase Successful!", "Your payment has been confirmed on the blockchain. You can now access the full article content.");
+
+                // Here you would typically unlock the content for the user.
+                // For this example, we'll just show a success message.
+                // You could make another backend call here.
+
+            } catch (error) {
+                console.error("Transaction failed:", error);
+                if (error.code === 4001) {
+                    showModal("Transaction Rejected", "You have rejected the transaction in MetaMask.");
+                } else {
+                    showModal("Transaction Failed", `An error occurred: ${error.message}`);
+                }
+            }
+        }
+
+        // This ensures the application starts correctly on page load
+        window.addEventListener('load', () => {
+             // Initial check for MetaMask. It won't connect automatically
+             // but it prepares the page for the user to click the button.
+             if (typeof window.ethereum !== 'undefined') {
+                console.log("MetaMask is installed.");
+            } else {
+                console.log("MetaMask is not installed.");
+            }
+        });
+
+    </script>
+</body>
+</html>
